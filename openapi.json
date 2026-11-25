@@ -8,7 +8,7 @@
       "name": "Apache 2.0",
       "url": "https://www.apache.org/licenses/LICENSE-2.0.html"
     },
-    "version": "v0.3.0.dev2612032036260720"
+    "version": "v0.3.0.dev2612040823648033"
   },
   "paths": {
     "/v1/measurement/battery-capacity/{battery_id}": {

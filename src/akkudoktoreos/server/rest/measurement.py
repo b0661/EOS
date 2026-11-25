@@ -3,7 +3,6 @@
 from typing import Annotated
 
 from fastapi import APIRouter, Body, Query
-from pydantic import AwareDatetime
 
 from akkudoktoreos.core.coreabc import get_config, get_measurement
 from akkudoktoreos.core.pydantic import AwareDatetime
@@ -12,9 +11,8 @@ from akkudoktoreos.measurement.batterycapacity import (
     BatteryCapacityRequest,
 )
 from akkudoktoreos.measurement.energy import EnergyInterval
-from akkudoktoreos.measurement.quality import MeasurementSample, SampleQuality
+from akkudoktoreos.measurement.quality import MeasurementSample
 from akkudoktoreos.server.rest.error import EOSProblem
-from akkudoktoreos.utils.datetimeutil import to_datetime
 
 router = APIRouter(prefix="/v1/measurement", tags=["measurement"])
 
