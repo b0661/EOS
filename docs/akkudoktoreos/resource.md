@@ -64,7 +64,7 @@ There is a wealth of possible battery operation modes:
 | Mode                      | Purpose / Behavior                                                                      | Typical Trigger / Context                                        |
 | ------------------------- | --------------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
 | **IDLE**                  | Battery neither charges nor discharges (SOC stable).                                    | No active control objective or power imbalance below thresholds. |
-| **SELF_CONSUMPTION**      | Charge from PV surplus and discharge to cover local load.                               | PV generation > load (charge) or load > PV (discharge).          |
+| **SELF_CONSUMPTION**      | Charge from local surplus and discharge to cover local load.                            | PV generation > load (charge) or load > PV (discharge).          |
 | **NON_EXPORT**   | Charge from on-site or local surplus with the goal of minimizing or preventing energy export to the external grid. Discharging to the grid is not allowed. | Export limit reached and SOC < SOC_max.                          |
 | **PEAK_SHAVING**          | Discharge to keep grid import below a target threshold.                                 | Predicted or measured site load exceeds peak limit.              |
 | **GRID_SUPPORT_EXPORT**   | Discharge energy to grid for revenue (V2G, wholesale market, flexibility service).      | Market or signal permits profitable export.                      |
@@ -89,7 +89,7 @@ operated in three discrete operation modes with fill rate based control (FRBC):
 | **Operation Mode ID**    | **Description**                                                       |
 | ------------------------ | --------------------------------------------------------------------- |
 | **SELF_CONSUMPTION**     | Charge from local surplus and discharge to cover local load.          |
-| **NON_EXPORT**           | Charge from local surplus and do not discharge.                       |
+| **NON_EXPORT**           | Charge from local surplus and do not discharge to grid.               |
 | **FORCED_CHARGE**        | Charge.                                                               |
 
 The **operation mode factor** (0.0–1.0) specifies the normalized power rate relative to the
@@ -373,6 +373,16 @@ derating at the ambient temperature measured as `<device_id>-temperature-degc`, 
 without a measurement. Inverter profiles are stored, looked up and managed like battery profiles
 (kind `inverter`, user directory `<general/data_folder_path>/profile/inverter/`), with the same
 REST API and the **Profiles** page of EOSdash.
+
+EOS also ships profiles of battery-capable SMA inverters, named after the model in lower case:
+Sunny Boy Storage (`sbs2.5-1vl-10`, `sbs3.7-10`, `sbs5.0-10`, `sbs6.0-10`), Sunny Tripower Smart
+Energy (`stp5.0-3se-40`, `stp6.0-3se-40`, `stp8.0-3se-40`, `stp10.0-3se-40`) and Sunny Tripower
+Storage X (`stps30-20`, `stps50-20`). Their nominal power and efficiencies come from the SMA
+Technical Information "Efficiency and Derating" (WirkungDerat-TI-en-53, version 5.3). The SMA
+document gives the efficiency of the DC to AC conversion only, which the profiles also use for
+AC to DC. They have no derating curve and no separate maximum AC charge power, because the
+document shows derating as plots only. `src/akkudoktoreos/data/profile/inverter/sma-profiles.md`
+describes how the curves were taken from the document.
 
 The optimization always gets valid inverter parameters. If they cannot be resolved, EOS logs an
 error and uses defaults: the profile `generic-hybrid` for an unusable profile, a nominal power of

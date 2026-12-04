@@ -2,7 +2,7 @@
 
 from typing import Annotated
 
-from fastapi import APIRouter, Body, HTTPException, Query
+from fastapi import APIRouter, Body, Query
 
 from akkudoktoreos.core.coreabc import get_config, get_measurement
 from akkudoktoreos.core.pydantic import AwareDatetime
@@ -42,7 +42,9 @@ async def post_battery_capacity(
             )
         return estimate
     except ValueError as exc:
-        raise HTTPException(422, str(exc)) from exc
+        raise EOSProblem(
+            status=422, title="Battery capacity estimation failed", detail=str(exc)
+        ) from exc
 
 
 @router.put("/samples")
@@ -53,7 +55,9 @@ async def put_samples(
     try:
         await get_measurement().import_samples(samples)
     except ValueError as exc:
-        raise HTTPException(422, str(exc)) from exc
+        raise EOSProblem(
+            status=422, title="Measurement sample upsert failed", detail=str(exc)
+        ) from exc
     return {"updated": len(samples)}
 
 
@@ -66,7 +70,7 @@ async def get_samples(
         return await get_measurement().get_samples(key, start, end, max_samples=10000)
     except ValueError as exc:
         raise EOSProblem(
-            status=422, title="Invalid measurement sample query", detail=str(exc)
+            status=422, title="Measurement sample retrieval failed", detail=str(exc)
         ) from exc
 
 
@@ -81,7 +85,9 @@ async def get_energy(
     try:
         return await get_measurement().energy_intervals(key, start, end, interval_seconds)
     except ValueError as exc:
-        raise HTTPException(422, str(exc)) from exc
+        raise EOSProblem(
+            status=422, title="Energy interval retrieval failed", detail=str(exc)
+        ) from exc
 
 
 @router.get("/household", response_model=dict[str, list[EnergyInterval]])
@@ -92,4 +98,6 @@ async def get_household(
     try:
         return await get_measurement().household_intervals(start, end, interval_seconds)
     except ValueError as exc:
-        raise HTTPException(422, str(exc)) from exc
+        raise EOSProblem(
+            status=422, title="Household energy retrieval failed", detail=str(exc)
+        ) from exc

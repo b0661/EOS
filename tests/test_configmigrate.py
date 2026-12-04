@@ -837,3 +837,154 @@ class TestSlashKeyedDictMigration:
         migrated = json.loads(config_file.read_text(encoding="utf-8"))
         assert migrated["general"]["version"] == __version__
         assert migrated["adapter"]["homeassistant"]["config_entity_ids"] == self.ENTITY_IDS
+
+
+class TestControllerMigration:
+    """Device controllers are migrated as a whole; entries that can not be kept are dropped."""
+
+    @staticmethod
+    def _migrate(controllers: dict[str, Any]) -> tuple[dict[str, Any], list[str]]:
+        from loguru import logger
+
+        messages: list[str] = []
+        sink_id = logger.add(lambda message: messages.append(message.record["message"]), level="ERROR")
+        try:
+            config = migrate_config_data({"adapter": {"control": {"controllers": controllers}}})
+        finally:
+            logger.remove(sink_id)
+        return dict(config.adapter.control.controllers or {}), messages
+
+    def test_migration_keeps_valid_controllers(self):
+        controllers, messages = self._migrate(
+            {
+                "meter1": {"controller_type": "sma:energy-meter", "serial": 5},
+                "inverter1": {
+                    "controller_type": "sma:sunny-tripower-smart-energy",
+                    "host": "192.168.1.6",
+                    "battery_id": "battery1",
+                    "grid_power_key": "meter1:grid_net_w",
+                },
+            }
+        )
+        assert sorted(controllers) == ["inverter1", "meter1"]
+        assert controllers["meter1"].serial == 5
+        assert messages == []
+
+    def test_migration_drops_a_controller_without_type(self):
+        controllers, messages = self._migrate(
+            {
+                "sma_energy_meter": {"serial": 123},
+                "meter2": {"controller_type": "sma:energy-meter", "serial": 5},
+            }
+        )
+        assert list(controllers) == ["meter2"]
+        assert len(messages) == 1
+        assert "'sma_energy_meter'" in messages[0]
+        assert "controller_type" in messages[0]
+        assert "'serial': 123" in messages[0]  # the settings, to add it again
+
+    def test_migration_drops_an_invalid_controller(self):
+        controllers, messages = self._migrate(
+            {
+                "unknown1": {"controller_type": "does:not-exist"},
+                "meter2": {"controller_type": "sma:energy-meter", "serial": 5},
+            }
+        )
+        assert list(controllers) == ["meter2"]
+        assert len(messages) == 1
+        assert "'unknown1'" in messages[0]
+
+    def test_measurement_sources_move_to_the_control_adapter(self):
+        from loguru import logger
+
+        messages: list[tuple[str, str]] = []
+        sink_id = logger.add(
+            lambda message: messages.append((message.record["level"].name, message.record["message"])),
+            level="WARNING",
+        )
+        try:
+            config = migrate_config_data(
+                {
+                    "devices": {"batteries": {"battery1": {"device_id": "battery1"}}},
+                    "measurement": {"grid_import_emr_keys": ["grid-import", "other_emr"]},
+                    "adapter": {
+                        "control": {
+                            "controllers": {
+                                "meter1": {
+                                    "controller_type": "sma:energy-meter",
+                                    "serial": 5,
+                                    "measurement_sources": {
+                                        "grid-import": "grid_import_kwh",
+                                        "nowhere": "grid_export_kwh",
+                                    },
+                                },
+                                "inverter1": {
+                                    "controller_type": "sma:sunny-tripower-smart-energy",
+                                    "host": "h",
+                                    "battery_id": "battery1",
+                                    "grid_power_key": "meter1:grid_net_w",
+                                    "measurement_sources": {"battery1-soc-factor": "bat_soc_factor"},
+                                },
+                            }
+                        }
+                    },
+                }
+            )
+        finally:
+            logger.remove(sink_id)
+
+        control = config.adapter.control
+        assert sorted(control.controllers) == ["inverter1", "meter1"]  # kept
+        # A device measurement keeps its key, mapped to the shared data key
+        assert control.device_measurement_data_keys == {
+            "battery1-soc-factor": "inverter1:bat_soc_factor"
+        }
+        # A role reading moves to the role list of the adapter, its old key leaves the list
+        assert control.grid_import_emr_data_keys == ["meter1:grid_import_kwh"]
+        assert config.measurement.grid_import_emr_keys == ["other_emr"]
+        assert any(
+            level == "WARNING" and "'grid-import'" in text and "meter1_grid_import_kwh" in text
+            for level, text in messages
+        )
+        # Anything else is dropped and logged as error
+        assert any(level == "ERROR" and "'nowhere'" in text for level, text in messages)
+
+    def test_measurement_sources_of_a_dropped_controller_are_not_mapped(self):
+        config = migrate_config_data(
+            {
+                "measurement": {"grid_import_emr_keys": ["grid-import"]},
+                "adapter": {
+                    "control": {
+                        "controllers": {
+                            "meter1": {
+                                "serial": 5,  # no controller_type: dropped
+                                "measurement_sources": {"grid-import": "grid_import_kwh"},
+                            },
+                        }
+                    }
+                },
+            }
+        )
+        assert config.adapter.control.controllers == {}
+        assert config.adapter.control.grid_import_emr_data_keys is None
+        assert config.measurement.grid_import_emr_keys == ["grid-import"]
+
+    def test_moving_the_last_key_of_a_role_list_empties_it(self):
+        config = migrate_config_data(
+            {
+                "measurement": {"grid_import_emr_keys": ["grid-import"]},
+                "adapter": {
+                    "control": {
+                        "controllers": {
+                            "meter1": {
+                                "controller_type": "sma:energy-meter",
+                                "serial": 5,
+                                "measurement_sources": {"grid-import": "grid_import_kwh"},
+                            },
+                        }
+                    }
+                },
+            }
+        )
+        assert config.measurement.grid_import_emr_keys is None
+        assert config.adapter.control.grid_import_emr_data_keys == ["meter1:grid_import_kwh"]
